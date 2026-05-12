@@ -1,0 +1,2894 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Operativo — Casa X / Reserva X</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.0/dist/chart.umd.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <!-- Debug Log System -->
+    <script>
+        // Create debug log system
+        window.debugLogs = [];
+        window.addDebugLog = function(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const logEntry = `[${timestamp}] ${message}`;
+            window.debugLogs.push({ message: logEntry, type });
+
+            // Keep only last 15 logs
+            if (window.debugLogs.length > 15) {
+                window.debugLogs.shift();
+            }
+
+            // Update UI if element exists
+            const debugLog = document.getElementById('debug-log');
+            if (debugLog) {
+                updateDebugUI();
+            }
+        };
+
+        window.updateDebugUI = function() {
+            const debugLog = document.getElementById('debug-log');
+            if (!debugLog) return;
+
+            debugLog.innerHTML = window.debugLogs.map(log =>
+                `<div class="log-line log-${log.type}">${log.message}</div>`
+            ).join('');
+        };
+
+        window.toggleDebugLog = function() {
+            const debugLog = document.getElementById('debug-log');
+            if (debugLog) {
+                debugLog.classList.toggle('active');
+            }
+        };
+    </script>
+
+    <script>
+        // Bloquear print dialog globalmente desde el inicio
+        window.print = () => {
+            window.addDebugLog('🚫 window.print() fue llamado pero bloqueado', 'error');
+            console.warn('Print dialog blocked');
+        };
+        // Bloquear keyboard shortcuts para print
+        document.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) {
+                e.preventDefault();
+                e.stopPropagation();
+                return false;
+            }
+        }, true);
+    </script>
+    <style>
+        #debug-log {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #1a1a2e;
+            border: 2px solid #00d4ff;
+            border-radius: 8px;
+            padding: 12px;
+            max-width: 400px;
+            max-height: 200px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            color: #00ff41;
+            z-index: 99999;
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.3);
+            display: none;
+        }
+
+        #debug-log.active {
+            display: block;
+        }
+
+        #debug-log .log-line {
+            margin: 2px 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #debug-log .log-error {
+            color: #ff4444;
+        }
+
+        #debug-log .log-success {
+            color: #00ff41;
+        }
+
+        #debug-log .log-info {
+            color: #ffff00;
+        }
+
+        :root {
+            --primary: #e8eef2;
+            --secondary: #c5cfd8;
+            --accent: #f39c12;
+            --success: #27ae60;
+            --warning: #f39c12;
+            --danger: #e74c3c;
+            --light: #2a2a3e;
+            --text: #e8eef2;
+            --border: #404050;
+            --bg-dark: #1a1a2e;
+            --bg-darker: #0f0f1e;
+            --card-bg: #252539;
+            color-scheme: dark;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: var(--bg-dark);
+            color: var(--text);
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .header {
+            background: var(--card-bg);
+            border-bottom: 2px solid var(--border);
+            padding: 20px 0;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .header h1 {
+            font-size: 28px;
+            margin-bottom: 5px;
+            color: var(--text);
+        }
+
+        .header-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 13px;
+            color: var(--secondary);
+            margin-top: 10px;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            border-bottom: 2px solid var(--border);
+            background: var(--card-bg);
+            padding: 0 0 0 0;
+            border-radius: 6px 6px 0 0;
+        }
+
+        .tab-btn {
+            padding: 15px 20px;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--secondary);
+            border-bottom: 3px solid transparent;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+
+        .tab-btn:hover {
+            color: var(--text);
+        }
+
+        .tab-btn.active {
+            color: var(--accent);
+            border-bottom-color: var(--accent);
+        }
+
+        .tab-content {
+            display: none;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: 6px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            border-left: 4px solid var(--border);
+        }
+
+        .card.urgent {
+            border-left-color: var(--danger);
+            background: rgba(231, 76, 60, 0.15);
+        }
+
+        .card.important {
+            border-left-color: var(--warning);
+            background: rgba(243, 156, 18, 0.15);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .card-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text);
+        }
+
+        .card-meta {
+            font-size: 12px;
+            color: var(--secondary);
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            margin-right: 8px;
+        }
+
+        .badge.urgent {
+            background: rgba(231, 76, 60, 0.25);
+            color: #ff6b6b;
+        }
+
+        .badge.important {
+            background: rgba(243, 156, 18, 0.25);
+            color: #ffa94d;
+        }
+
+        .badge.success {
+            background: rgba(39, 174, 96, 0.25);
+            color: #51cf66;
+        }
+
+        .badge.info {
+            background: rgba(52, 152, 219, 0.25);
+            color: #74c0fc;
+        }
+
+        .task-item {
+            display: flex;
+            align-items: flex-start;
+            padding: 12px 0;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .task-item:last-child {
+            border-bottom: none;
+        }
+
+        .task-checkbox {
+            width: 20px;
+            height: 20px;
+            margin-right: 12px;
+            margin-top: 2px;
+            cursor: pointer;
+            accent-color: var(--accent);
+            background: var(--light);
+            border: 1px solid var(--border);
+        }
+
+        .task-content {
+            flex: 1;
+        }
+
+        .task-text {
+            margin-bottom: 4px;
+            font-size: 14px;
+        }
+
+        .task-meta {
+            font-size: 12px;
+            color: var(--secondary);
+        }
+
+        .task-due-date {
+            font-size: 12px;
+            color: var(--accent);
+            margin-top: 4px;
+        }
+
+        .task-actions {
+            display: flex;
+            gap: 8px;
+            margin-left: 12px;
+            align-items: center;
+        }
+
+        .task-btn {
+            padding: 6px 10px;
+            border: none;
+            border-radius: 4px;
+            background: var(--accent);
+            color: var(--bg-dark);
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .task-btn:hover {
+            opacity: 0.9;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.7);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal.active {
+            display: flex;
+        }
+
+        .modal-content {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 30px;
+            max-width: 500px;
+            width: 90%;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+        }
+
+        .modal-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            color: var(--text);
+        }
+
+        .modal-field {
+            margin-bottom: 20px;
+        }
+
+        .modal-field label {
+            display: block;
+            font-size: 13px;
+            font-weight: 500;
+            margin-bottom: 8px;
+            color: var(--secondary);
+        }
+
+        .modal-field input,
+        .modal-field textarea,
+        .modal-field select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: var(--light);
+            color: var(--text);
+            font-size: 14px;
+        }
+
+        .modal-field textarea {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', monospace;
+            resize: vertical;
+            min-height: 100px;
+            line-height: 1.5;
+        }
+
+        .modal-actions {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+            margin-top: 25px;
+        }
+
+        .modal-btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .modal-btn.save {
+            background: var(--accent);
+            color: var(--bg-dark);
+        }
+
+        .modal-btn.save:hover {
+            opacity: 0.9;
+        }
+
+        .modal-btn.cancel {
+            background: var(--light);
+            color: var(--text);
+            border: 1px solid var(--border);
+        }
+
+        .modal-btn.cancel:hover {
+            background: rgba(255,255,255,0.1);
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .metric-box {
+            background: var(--light);
+            padding: 20px;
+            border-radius: 6px;
+            text-align: center;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            border: 1px solid var(--border);
+        }
+
+        .metric-value {
+            font-size: 32px;
+            font-weight: 700;
+            color: var(--accent);
+            margin: 10px 0;
+        }
+
+        .metric-label {
+            font-size: 13px;
+            color: var(--secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 10px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+        }
+
+        .btn-primary {
+            background: var(--accent);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            opacity: 0.9;
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            background: var(--light);
+            color: var(--text);
+            border: 1px solid var(--border);
+        }
+
+        .btn-secondary:hover {
+            background: #3a3a50;
+        }
+
+        .btn-sm {
+            padding: 6px 12px;
+            font-size: 12px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px 20px;
+            color: var(--secondary);
+        }
+
+        .spinner {
+            display: inline-block;
+            width: 30px;
+            height: 30px;
+            border: 3px solid var(--border);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .error {
+            background: rgba(231, 76, 60, 0.15);
+            border: 1px solid rgba(231, 76, 60, 0.5);
+            border-radius: 4px;
+            padding: 12px;
+            color: #ff6b6b;
+            margin: 10px 0;
+            font-size: 13px;
+        }
+
+        .success-msg {
+            background: rgba(39, 174, 96, 0.15);
+            border: 1px solid rgba(39, 174, 96, 0.5);
+            border-radius: 4px;
+            padding: 12px;
+            color: #51cf66;
+            margin: 10px 0;
+            font-size: 13px;
+        }
+
+        .filter-bar {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+
+        .filter-bar input,
+        .filter-bar select {
+            padding: 8px 12px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            font-size: 13px;
+            background: var(--light);
+            color: var(--text);
+        }
+
+        .filter-bar input::placeholder {
+            color: var(--secondary);
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: var(--secondary);
+        }
+
+        .empty-state svg {
+            width: 60px;
+            height: 60px;
+            opacity: 0.3;
+            margin-bottom: 15px;
+        }
+
+        .day-group {
+            margin-bottom: 30px;
+            padding: 15px;
+            background: var(--light);
+            border-left: 4px solid var(--accent);
+            border-radius: 6px;
+        }
+
+        .day-header {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--accent);
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .day-tasks {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-height: 60px;
+        }
+
+        .task-draggable {
+            background: var(--card-bg);
+            border: 2px solid var(--border);
+            border-radius: 6px;
+            padding: 12px;
+            cursor: move;
+            transition: all 0.2s ease;
+            user-select: none;
+        }
+
+        .task-draggable:hover {
+            border-color: var(--accent);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+
+        .task-draggable.dragging {
+            opacity: 0.5;
+            background: var(--light);
+        }
+
+        .task-draggable.drag-over {
+            border-color: var(--accent);
+            background: rgba(243, 156, 18, 0.1);
+        }
+
+        .task-drag-content {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 10px;
+        }
+
+        .task-drag-text {
+            flex: 1;
+            font-size: 13px;
+            color: var(--text);
+        }
+
+        .task-drag-title {
+            font-size: 11px;
+            color: var(--accent);
+            font-weight: 500;
+            margin-bottom: 4px;
+        }
+
+        .task-drag-description {
+            font-size: 10px;
+            color: var(--secondary);
+            font-weight: 400;
+            margin-bottom: 6px;
+            line-height: 1.3;
+            max-height: 3em;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+        }
+
+        .task-drag-category {
+            display: inline-block;
+            font-size: 10px;
+            background: rgba(243, 156, 18, 0.2);
+            color: var(--accent);
+            padding: 2px 6px;
+            border-radius: 3px;
+            margin-bottom: 4px;
+        }
+
+        .task-drag-actions {
+            display: flex;
+            gap: 6px;
+        }
+
+        .task-drag-btn {
+            padding: 4px 8px;
+            font-size: 11px;
+            background: var(--accent);
+            color: var(--bg-dark);
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .task-drag-btn:hover {
+            opacity: 0.8;
+        }
+
+        .task-draggable.urgent-task {
+            background: rgba(231, 76, 60, 0.1);
+            border-left: 4px solid #ff6b6b;
+            padding-left: 12px;
+            border-radius: 4px;
+        }
+
+        .no-tasks-message {
+            text-align: center;
+            padding: 20px;
+            color: var(--secondary);
+            font-size: 13px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 6px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        th {
+            background: var(--light);
+            padding: 12px;
+            text-align: left;
+            font-weight: 600;
+            color: var(--text);
+            border-bottom: 2px solid var(--border);
+        }
+
+        td {
+            padding: 12px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        tr:hover {
+            background: rgba(255,255,255,0.05);
+        }
+
+        .status-badge {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+
+        .status-badge.success {
+            background: var(--success);
+        }
+
+        .status-badge.warning {
+            background: var(--warning);
+        }
+
+        .status-badge.danger {
+            background: var(--danger);
+        }
+
+        .footer {
+            text-align: center;
+            padding: 20px;
+            color: var(--secondary);
+            font-size: 12px;
+            margin-top: 40px;
+            border-top: 1px solid var(--border);
+        }
+
+        @media (max-width: 768px) {
+            .grid-2, .grid-3 {
+                grid-template-columns: 1fr;
+            }
+            .tabs {
+                overflow-x: auto;
+            }
+            .tab-btn {
+                font-size: 12px;
+                padding: 12px 15px;
+            }
+        }
+
+        /* Disable print functionality */
+        @media print {
+            body {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Debug Log Panel -->
+    <div id="debug-log"></div>
+
+    <div class="header">
+        <div class="container">
+            <h1>📊 Dashboard Operativo — Casa X / Reserva X</h1>
+            <div class="header-info">
+                <span>Última actualización: <span id="last-update">Cargando...</span></span>
+                <span>Deployments en vivo | Inquiries | Tareas | Calendario</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="tabs">
+            <button class="tab-btn active" onclick="switchTab(0)">📈 Status Operativo</button>
+            <button class="tab-btn" onclick="switchTab(1)">🚀 Deployments Casa X</button>
+            <button class="tab-btn" onclick="switchTab(2)">📧 Inquiries</button>
+            <button class="tab-btn" onclick="switchTab(3)">📅 Calendario</button>
+            <button class="tab-btn" onclick="switchTab(4)">⌛ Tareas pendientes</button>
+            <button class="tab-btn" onclick="switchTab(5)">✅ Tareas completadas</button>
+        </div>
+
+        <!-- TAB 1: STATUS OPERATIVO -->
+        <div id="tab-0" class="tab-content active">
+            <div class="card urgent">
+                <div class="card-header">
+                    <div>
+                        <h3 class="card-title">⚡ Tareas Urgentes Hoy</h3>
+                    </div>
+                    <button class="btn btn-sm btn-secondary" onclick="loadOperativeStatus()">Actualizar</button>
+                </div>
+                <div id="urgent-tasks">
+                    <div class="loading"><div class="spinner"></div></div>
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title">🔴 Inquiries Sin Responder</h3>
+                        <button class="btn btn-sm btn-secondary" onclick="loadUnreadInquiries()">Actualizar</button>
+                    </div>
+                    <div id="unread-inquiries">
+                        <div class="loading"><div class="spinner"></div></div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title">📊 Métricas de Hoy</h3>
+                    </div>
+                    <div class="grid-3">
+                        <div class="metric-box">
+                            <div class="metric-label">Tareas Urgentes</div>
+                            <div class="metric-value" id="metric-urgent">—</div>
+                        </div>
+                        <div class="metric-box">
+                            <div class="metric-label">Inquiries Nuevos</div>
+                            <div class="metric-value" id="metric-inquiries">—</div>
+                        </div>
+                        <div class="metric-box">
+                            <div class="metric-label">Deploy Status</div>
+                            <div class="metric-value" id="metric-deploy">—</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title">📋 Resumen de Secciones</h3>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Sección</th>
+                            <th>Pendientes</th>
+                            <th>Estado</th>
+                            <th>Última Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody id="summary-table">
+                        <tr>
+                            <td colspan="4" class="loading"><div class="spinner"></div></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- TAB 2: DEPLOYMENTS CASA X -->
+        <div id="tab-1" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h3 class="card-title">🚀 Deployments — casax-landing</h3>
+                        <p class="card-meta">Rama: main | Proyecto Vercel</p>
+                    </div>
+                    <button class="btn btn-primary btn-sm" onclick="loadDeployments()">Actualizar</button>
+                </div>
+                <div id="deployments-list">
+                    <div class="loading"><div class="spinner"></div></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title">📈 Performance & Analytics</h3>
+                </div>
+                <div class="grid-3">
+                    <div class="metric-box">
+                        <div class="metric-label">Últimas 24h</div>
+                        <div class="metric-value" id="deploy-24h">—</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-label">Estado Actual</div>
+                        <div class="metric-value" id="deploy-status">—</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-label">Uptime</div>
+                        <div class="metric-value" id="deploy-uptime">—</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 class="card-title" style="margin-bottom: 15px;">🔗 Enlaces Rápidos</h3>
+                <div class="button-group">
+                    <a href="https://vercel.com/ricardo-riveras-projects/casax-landing" target="_blank" class="btn btn-secondary">Panel Vercel</a>
+                    <a href="https://casax.mx" target="_blank" class="btn btn-secondary">Sitio en Vivo</a>
+                    <a href="https://casax.mx/admin" target="_blank" class="btn btn-secondary">Admin Casa X</a>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: INQUIRIES -->
+        <div id="tab-2" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h3 class="card-title">📧 Inquiries Recientes</h3>
+                        <p class="card-meta">Desde: aplicaciones@casax.mx | Búsqueda: "Nueva aplicación"</p>
+                    </div>
+                    <button class="btn btn-primary btn-sm" onclick="loadAllInquiries()">Actualizar</button>
+                </div>
+
+                <div class="filter-bar">
+                    <input type="text" id="inquiry-search" placeholder="Buscar en inquiries..." onkeyup="filterInquiries()">
+                    <select onchange="filterInquiries()">
+                        <option value="">Todos los estados</option>
+                        <option value="sin-responder">Sin responder</option>
+                        <option value="respondido">Respondido</option>
+                    </select>
+                </div>
+
+                <div id="inquiries-list">
+                    <div class="loading"><div class="spinner"></div></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: CALENDARIO -->
+        <div id="tab-3" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h3 class="card-title">📅 Eventos Próximos</h3>
+                        <p class="card-meta">Calendario: julio@casax.mx | Próximos 30 días</p>
+                    </div>
+                    <button class="btn btn-primary btn-sm" onclick="loadCalendar()">Actualizar</button>
+                </div>
+                <div id="calendar-list">
+                    <div class="loading"><div class="spinner"></div></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: TAREAS PENDIENTES -->
+        <div id="tab-4" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h3 class="card-title">⌛ Tareas pendientes</h3>
+                        <p class="card-meta">Actualizado: 2026-05-09</p>
+                    </div>
+                    <div class="button-group">
+                        <button class="btn btn-secondary btn-sm" onclick="exportTasks()">Exportar CSV</button>
+                        <button class="btn btn-secondary btn-sm" onclick="toggleDone()">Mostrar/Ocultar Done</button>
+                        <button class="btn btn-secondary btn-sm" onclick="downloadBackup()">Descargar Backup JSON</button>
+                        <button class="btn btn-secondary btn-sm" onclick="document.getElementById('restore-file-input').click()">Restaurar desde Backup</button>
+                        <input type="file" id="restore-file-input" accept=".json" style="display:none;" onchange="restoreBackup(event)">
+                    </div>
+                </div>
+
+                <div class="filter-bar">
+                    <input type="text" id="task-search" placeholder="Buscar en tareas..." onkeyup="filterTasks()">
+                    <select id="section-filter" onchange="filterTasks()">
+                        <option value="">Todas las secciones</option>
+                        <option value="RESERVA X">RESERVA X</option>
+                        <option value="CASA X">CASA X</option>
+                        <option value="ALDEA X">ALDEA X</option>
+                    </select>
+                </div>
+
+                <div id="tasks-list">
+                    <div class="loading"><div class="spinner"></div></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 5: TAREAS COMPLETADAS -->
+        <div id="tab-5" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h3 class="card-title">✅ Tareas completadas</h3>
+                        <p class="card-meta">Actualizado: 2026-05-09</p>
+                    </div>
+                    <div class="button-group">
+                        <button class="btn btn-secondary btn-sm" onclick="exportCompletedTasks()">Exportar CSV</button>
+                        <button class="btn btn-secondary btn-sm" onclick="downloadBackup()">Descargar Backup JSON</button>
+                    </div>
+                </div>
+
+                <div class="filter-bar">
+                    <input type="text" id="completed-task-search" placeholder="Buscar en tareas completadas..." onkeyup="filterCompletedTasks()">
+                    <select id="completed-section-filter" onchange="filterCompletedTasks()">
+                        <option value="">Todas las secciones</option>
+                        <option value="RESERVA X">RESERVA X</option>
+                        <option value="CASA X">CASA X</option>
+                        <option value="ALDEA X">ALDEA X</option>
+                    </select>
+                </div>
+
+                <div id="completed-tasks-list">
+                    <div class="loading"><div class="spinner"></div></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">
+        <p>Dashboard Operativo — Casa X / Reserva X | Datos en vivo desde Vercel, Gmail, Google Calendar</p>
+        <p style="margin-top: 10px; font-size: 11px;">Última sincronización: <span id="sync-time">—</span></p>
+    </div>
+
+    <script>
+        // DATOS ESTÁTICOS DE TASKS
+        const tasksData = {
+            'RESERVA X': [
+                'Formalizar acuerdo con Richo (Reserva X). Acuerdo verbal pendiente de pasar a documento: compensación, equity, roles, responsabilidades, certificado de no encumbramiento, revisión legal independiente, base salary.',
+                'Validar segmentación de mercado Reserva X. Definir si la propuesta de valor se percibe cara por (a) segmentos equivocados o (b) mercado insuficiente para producto premium. Resolver antes de seguir invirtiendo en operación.',
+                'FU a factura de Alfredo para pago de anticipo esta semana.',
+                'Pedir a AVANZ junta de status semanal recurrente.',
+                'Bajar brochure de experiencias.',
+                'Lista de insumos para experiencias.',
+                'Poner costos a las experiencias.',
+                'Salir a venderlas con los concierges.',
+                'Conectar AirBnB y Booking.com a `casax.mx/admin` siguiendo el `Instructivo-Julio-ChannelAdmin.docx`.',
+                'Cargar cuartos completos a AirBnB. (Trabajar con Claude.)',
+                'Configurar tarifas dinámicas en AirBnB y Booking.',
+                'Follow Up a leads.',
+                'Responder mail de Valya Cortes (Mirai).',
+                'Follow up a deal Isidro (con Josefo).',
+                'Festival de Jazz: avisar que no seguimos adelante con ellos.',
+                'FU a FASMA. Don Eduardo mandó propuesta de patrocinio.',
+                'Insertar Analytics en el sitio.',
+                'Hablar con Richo de "Our skin in the game".',
+                'Hablar con Richo de postura del grupo con respecto a Casa X.',
+                'Definir tagline de Casa X.',
+                'Cerrar KOF PR Box. Leading lid actual: "No se encuentra. Se llega."',
+                'Construir BD database de HR decision-makers en transnacionales México para corporate retreat outreach.'
+            ],
+            'CASA X': [
+                'Señalizaciones Casa X antes del 16 de mayo (vence en ~1 semana).',
+                'Uniformes equipo Casa X.',
+                'Mandar lista de detallado de cuartos a Humberto (con eléctrico y carpintero).',
+                'Comprar Polaroid y película.',
+                'Dar brief a Eugenia.',
+                'Hacer el desayuno con WP.',
+                'Hacer comida con concierges.',
+                'Desayuno healthy con facilitadores locales.',
+                'Configurar sistema de recordatorios (Jules pidió 2026-05-09). Opciones a evaluar: (a) scheduled task que cada mañana lea TASKS.md y mande pendientes con fecha próxima, (b) eventos en Google Calendar para tareas con fecha dura, (c) briefing del Cerebro Julio cuando llegue a Fase 4. Recomendado: arrancar con (a) + (b).'
+            ],
+            'ALDEA X': [
+                'Migrar Cerebro Julio a workflow GitHub-first (igual que el sitio web Casa X, ya acordado con Richo).',
+                'Acordar con Richo línea oficial de Casa X. Hoy el contacto público es su celular personal. Bloqueador de Fase 3.',
+                'Definir X días de silencio para follow-up automático de leads tibios. Default propuesto: 7 días inquiries fríos, 14 días conversaciones que se enfriaron.',
+                'Definir single source of truth para datos de Reserva X entre Cowork y Cerebro Julio.',
+                'Decidir destino de `Objetivos_SMART_ReservaX_Agencia.docx` (raíz).',
+                'Decidir si `yoga-fuego-sagrado/` es proyecto activo o archivo.',
+                'Decidir si las imágenes `1.png` a `4.png` en `~/Desktop/Contexto Cerebro/` se mueven o se descartan.',
+                'Limpiar plugins instalados que no aplican al perfil.'
+            ]
+        };
+
+        let currentTab = 0;
+        let allInquiries = [];
+        let allEvents = [];
+        let allDeployments = [];
+
+        function switchTab(tabIndex) {
+            // Ocultar todos los tabs
+            document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+
+            // Mostrar el tab seleccionado
+            document.getElementById(`tab-${tabIndex}`).classList.add('active');
+            document.querySelectorAll('.tab-btn')[tabIndex].classList.add('active');
+
+            currentTab = tabIndex;
+
+            // Cargar datos si es necesario
+            if (tabIndex === 0) loadOperativeStatus();
+            if (tabIndex === 1) loadDeployments();
+            if (tabIndex === 2) loadAllInquiries();
+            if (tabIndex === 3) loadCalendar();
+            if (tabIndex === 4) renderTasksCalendar();
+            if (tabIndex === 5) renderCompletedTasks();
+        }
+
+        async function loadOperativeStatus() {
+            await loadUrgentTasksFromTasksData();
+            await loadUnreadInquiries();
+            await loadDeployments();
+            updateMetrics();
+            renderSummaryTable();
+        }
+
+        async function loadUrgentTasksFromTasksData() {
+            const container = document.getElementById('urgent-tasks');
+            if (!container) return;
+
+            // Load all metadata from localStorage
+            const dueDates = loadDueDates();
+            const taskTitles = loadTaskTitles();
+            const taskDescriptions = loadTaskDescriptions();
+
+            // Get tasks marked as urgent from localStorage
+            const urgentMarkedTasks = loadUrgentTasks();
+            const urgentTasksList = [];
+
+            // Collect all tasks marked as urgent from localStorage
+            Object.keys(urgentMarkedTasks).forEach(taskKey => {
+                if (urgentMarkedTasks[taskKey]) {
+                    // taskKey format is "section|tasktext"
+                    const parts = taskKey.split('|');
+                    if (parts.length >= 2) {
+                        const taskText = parts.slice(1).join('|');
+                        urgentTasksList.push({
+                            text: taskText,
+                            section: parts[0],
+                            key: taskKey,
+                            title: taskTitles[taskKey] || '',
+                            description: taskDescriptions[taskKey] || '',
+                            dueDate: dueDates[taskKey] || ''
+                        });
+                    }
+                }
+            });
+
+            // Also add tasks from hardcoded tasksData['URGENTE / PRIORITARIO']
+            const hardcodedUrgent = tasksData['URGENTE / PRIORITARIO'] || [];
+            hardcodedUrgent.forEach(task => {
+                const fakeKey = 'URGENTE / PRIORITARIO|' + task;
+                urgentTasksList.push({
+                    text: task,
+                    section: 'URGENTE / PRIORITARIO',
+                    key: fakeKey,
+                    title: taskTitles[fakeKey] || '',
+                    description: taskDescriptions[fakeKey] || '',
+                    dueDate: dueDates[fakeKey] || ''
+                });
+            });
+
+            if (urgentTasksList.length === 0) {
+                container.innerHTML = '<div class="empty-state">No hay tareas urgentes</div>';
+                return;
+            }
+
+            let html = '';
+            urgentTasksList.forEach((task, idx) => {
+                // Map section to actual color hex values
+                let categoryColor = '#95a5a6'; // default gray for ALDEA X
+                let categoryBgColor = 'rgba(149, 165, 166, 0.1)';
+                if (task.section === 'RESERVA X') {
+                    categoryColor = '#3498db';
+                    categoryBgColor = 'rgba(52, 152, 219, 0.1)';
+                } else if (task.section === 'CASA X') {
+                    categoryColor = '#e67e22';
+                    categoryBgColor = 'rgba(230, 126, 34, 0.1)';
+                }
+
+                // Build formatted task display
+                const titleHtml = task.title ? `<div class="urgent-task-title" style="font-weight: 600; color: var(--text-dark); margin-bottom: 6px;">🏷️ ${escapeHtml(task.title)}</div>` : '';
+                const descriptionHtml = task.description ? `<div class="urgent-task-description" style="color: var(--text-muted); font-size: 13px; margin-bottom: 8px; white-space: pre-wrap; word-break: break-word;">${escapeHtml(task.description)}</div>` : '';
+                const dueDateHtml = task.dueDate ? `<div class="urgent-task-due" style="font-size: 12px; color: #e74c3c; font-weight: 500; margin-bottom: 6px;">📅 ${escapeHtml(task.dueDate)}</div>` : '';
+                const categoryHtml = `<div class="urgent-task-category" style="display: inline-block; padding: 4px 8px; border-radius: 4px; background-color: ${categoryBgColor}; color: ${categoryColor}; font-size: 11px; font-weight: 600; border: 1px solid ${categoryColor};">${escapeHtml(task.section)}</div>`;
+
+                html += `
+                    <div class="task-item" style="display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-left: 4px solid ${categoryColor}; background: ${categoryBgColor}; margin-bottom: 10px; border-radius: 4px;">
+                        <input type="checkbox" class="task-checkbox" style="margin-top: 2px; flex-shrink: 0;">
+                        <div class="task-content" style="flex: 1;">
+                            ${titleHtml}
+                            <div class="urgent-task-text" style="color: var(--text-dark); font-size: 14px; margin-bottom: 8px;">${escapeHtml(task.text)}</div>
+                            ${descriptionHtml}
+                            ${dueDateHtml}
+                            ${categoryHtml}
+                        </div>
+                        <button class="edit-task-btn" data-task-key="${escapeHtml(task.key)}" style="background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 4px 8px; font-size: 18px; hover-color: var(--primary);">✏️</button>
+                    </div>
+                `;
+            });
+
+            container.innerHTML = html;
+
+            // Add event listeners for edit buttons
+            document.querySelectorAll('.edit-task-btn').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const taskKey = this.getAttribute('data-task-key');
+                    editTaskMetadata(taskKey);
+                });
+            });
+        }
+
+        function editTaskMetadata(taskKey) {
+            const dueDates = loadDueDates();
+            const taskTitles = loadTaskTitles();
+            const taskDescriptions = loadTaskDescriptions();
+
+            const currentTitle = taskTitles[taskKey] || '';
+            const currentDesc = taskDescriptions[taskKey] || '';
+            const currentDate = dueDates[taskKey] || '';
+
+            const modal = document.createElement('div');
+            modal.style.cssText = `
+                position: fixed;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                background: rgba(0, 0, 0, 0.5);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                z-index: 10000;
+            `;
+
+            const content = document.createElement('div');
+            content.style.cssText = `
+                background: white;
+                border-radius: 8px;
+                padding: 24px;
+                max-width: 500px;
+                width: 90%;
+                box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+            `;
+
+            content.innerHTML = `
+                <h3 style="margin: 0 0 16px 0; color: var(--text-dark);">Editar metadata</h3>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px;">Título (opcional)</label>
+                    <input type="text" id="edit-title" value="${escapeHtml(currentTitle)}" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px; font-family: inherit; font-size: 14px; box-sizing: border-box;">
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px;">Descripción (opcional)</label>
+                    <textarea id="edit-desc" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px; font-family: inherit; font-size: 14px; box-sizing: border-box; height: 100px; resize: vertical;">${escapeHtml(currentDesc)}</textarea>
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px;">Fecha de vencimiento (YYYY-MM-DD)</label>
+                    <input type="text" id="edit-date" value="${escapeHtml(currentDate)}" placeholder="2026-05-15" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px; font-family: inherit; font-size: 14px; box-sizing: border-box;">
+                </div>
+                <div style="display: flex; gap: 8px; justify-content: flex-end;">
+                    <button id="cancel-edit" style="padding: 8px 16px; border: 1px solid var(--border); background: transparent; border-radius: 4px; cursor: pointer; color: var(--text-dark);">Cancelar</button>
+                    <button id="save-edit" style="padding: 8px 16px; background: var(--primary); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: 500;">Guardar</button>
+                </div>
+            `;
+
+            modal.appendChild(content);
+            document.body.appendChild(modal);
+
+            document.getElementById('cancel-edit').addEventListener('click', () => {
+                modal.remove();
+            });
+
+            document.getElementById('save-edit').addEventListener('click', () => {
+                const newTitle = document.getElementById('edit-title').value.trim();
+                const newDesc = document.getElementById('edit-desc').value.trim();
+                const newDate = document.getElementById('edit-date').value.trim();
+
+                const dueDates = loadDueDates();
+                const taskTitles = loadTaskTitles();
+                const taskDescriptions = loadTaskDescriptions();
+
+                if (newTitle) taskTitles[taskKey] = newTitle;
+                else delete taskTitles[taskKey];
+
+                if (newDesc) taskDescriptions[taskKey] = newDesc;
+                else delete taskDescriptions[taskKey];
+
+                if (newDate) dueDates[taskKey] = newDate;
+                else delete dueDates[taskKey];
+
+                saveTaskTitles(taskTitles);
+                saveTaskDescriptions(taskDescriptions);
+                saveDueDates(dueDates);
+
+                modal.remove();
+                loadUrgentTasksFromTasksData();
+            });
+
+            // Close on backdrop click
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) modal.remove();
+            });
+
+            // Focus on first input
+            setTimeout(() => {
+                document.getElementById('edit-title').focus();
+            }, 0);
+        }
+
+        async function loadDeployments() {
+            const container = document.getElementById('deployments-list');
+            container.innerHTML = '<div class="loading"><div class="spinner"></div> Obteniendo deployments...</div>';
+
+            try {
+                const result = await window.cowork.callMcpTool('mcp__plugin_engineering_vercel__list_deployments', {
+                    projectId: 'prj_76DCDoNoFYGFDav4RmDzz0ODaT85',
+                    teamId: 'ricardo-riveras-projects'
+                });
+
+                if (!result || !result.deployments || result.deployments.length === 0) {
+                    container.innerHTML = '<div class="empty-state">No hay deployments disponibles</div>';
+                    return;
+                }
+
+                allDeployments = result.deployments;
+                const recent = allDeployments.slice(0, 5);
+
+                let html = '<table><thead><tr><th>Fecha</th><th>Rama</th><th>Estado</th><th>Commit</th></tr></thead><tbody>';
+                recent.forEach(deploy => {
+                    const date = new Date(deploy.createdAt).toLocaleDateString('es-ES');
+                    const time = new Date(deploy.createdAt).toLocaleTimeString('es-ES');
+                    const status = deploy.state === 'READY' ? '✅ Ready' : deploy.state === 'BUILDING' ? '⏳ Building' : '❌ Failed';
+                    html += `<tr>
+                        <td>${date} ${time}</td>
+                        <td>${deploy.meta?.githubCommitRef || 'main'}</td>
+                        <td>${status}</td>
+                        <td><code>${(deploy.meta?.githubCommitSha || 'N/A').substring(0, 8)}</code></td>
+                    </tr>`;
+                });
+                html += '</tbody></table>';
+
+                container.innerHTML = html;
+
+                // Actualizar métricas
+                document.getElementById('deploy-24h').textContent = recent.length;
+                document.getElementById('deploy-status').textContent = recent[0]?.state === 'READY' ? '✅ OK' : '⚠️ Check';
+                document.getElementById('deploy-uptime').textContent = '99.9%';
+
+                updateSyncTime();
+            } catch (error) {
+                container.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function loadUnreadInquiries() {
+            const container = document.getElementById('unread-inquiries');
+            container.innerHTML = '<div class="loading"><div class="spinner"></div> Buscando inquiries...</div>';
+
+            try {
+                const result = await window.cowork.callMcpTool('mcp__gmail__search_threads', {
+                    query: 'from:aplicaciones@casax.mx subject:"Nueva aplicación"'
+                });
+
+                if (!result || result.threads.length === 0) {
+                    container.innerHTML = '<div class="empty-state">✅ Sin inquiries sin responder</div>';
+                    document.getElementById('metric-inquiries').textContent = '0';
+                    return;
+                }
+
+                allInquiries = result.threads;
+
+                let html = '';
+                const recent = allInquiries.slice(0, 5);
+                recent.forEach(thread => {
+                    const preview = thread.snippet || 'Sin vista previa';
+                    html += `
+                        <div class="task-item">
+                            <div class="task-content">
+                                <div class="task-text"><strong>Nueva aplicación</strong> — ${escapeHtml(preview.substring(0, 60))}...</div>
+                                <div class="task-meta">${thread.messages[0]?.headers?.from || 'Contacto desconocido'}</div>
+                            </div>
+                        </div>
+                    `;
+                });
+
+                container.innerHTML = html;
+                document.getElementById('metric-inquiries').textContent = allInquiries.length;
+                updateSyncTime();
+            } catch (error) {
+                container.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function loadAllInquiries() {
+            const container = document.getElementById('inquiries-list');
+            container.innerHTML = '<div class="loading"><div class="spinner"></div> Cargando inquiries...</div>';
+
+            try {
+                const result = await window.cowork.callMcpTool('mcp__gmail__search_threads', {
+                    query: 'from:aplicaciones@casax.mx'
+                });
+
+                if (!result || result.threads.length === 0) {
+                    container.innerHTML = '<div class="empty-state">No hay inquiries</div>';
+                    return;
+                }
+
+                allInquiries = result.threads;
+                renderInquiries();
+                updateSyncTime();
+            } catch (error) {
+                container.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        function renderInquiries() {
+            const container = document.getElementById('inquiries-list');
+            let html = '<table><thead><tr><th>Remitente</th><th>Asunto</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>';
+
+            allInquiries.forEach(thread => {
+                const from = thread.messages[0]?.headers?.from || 'Desconocido';
+                const subject = thread.messages[0]?.headers?.subject || 'Sin asunto';
+                const date = new Date(thread.messages[0]?.internalDate).toLocaleDateString('es-ES');
+                const isRead = thread.messages[0]?.labelIds?.includes('UNREAD') ? '🔴 Sin leer' : '✅ Leído';
+
+                html += `<tr>
+                    <td>${escapeHtml(from)}</td>
+                    <td>${escapeHtml(subject.substring(0, 50))}</td>
+                    <td>${date}</td>
+                    <td>${isRead}</td>
+                </tr>`;
+            });
+
+            html += '</tbody></table>';
+            container.innerHTML = html;
+        }
+
+        function filterInquiries() {
+            renderInquiries();
+        }
+
+        async function loadCalendar() {
+            const container = document.getElementById('calendar-list');
+            container.innerHTML = '<div class="loading"><div class="spinner"></div> Cargando eventos...</div>';
+
+            try {
+                const now = new Date();
+                const in30days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+                const result = await window.cowork.callMcpTool('mcp__calendar__list_events', {
+                    startTime: now.toISOString(),
+                    endTime: in30days.toISOString()
+                });
+
+                if (!result || result.events.length === 0) {
+                    container.innerHTML = '<div class="empty-state">No hay eventos próximos en los próximos 30 días</div>';
+                    return;
+                }
+
+                allEvents = result.events;
+
+                let html = '<table><thead><tr><th>Fecha</th><th>Hora</th><th>Evento</th><th>Duración</th></tr></thead><tbody>';
+                allEvents.forEach(event => {
+                    const start = new Date(event.start.dateTime || event.start.date);
+                    const end = new Date(event.end.dateTime || event.end.date);
+                    const duration = Math.round((end - start) / (1000 * 60)) + ' min';
+                    const date = start.toLocaleDateString('es-ES');
+                    const time = start.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+
+                    html += `<tr>
+                        <td>${date}</td>
+                        <td>${time}</td>
+                        <td>${escapeHtml(event.summary || 'Sin título')}</td>
+                        <td>${duration}</td>
+                    </tr>`;
+                });
+
+                html += '</tbody></table>';
+                container.innerHTML = html;
+                updateSyncTime();
+            } catch (error) {
+                container.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        function renderTasks() {
+            const container = document.getElementById('tasks-list');
+            const dueDates = loadDueDates();
+            const taskTitles = loadTaskTitles();
+            const taskDescriptions = loadTaskDescriptions();
+            const completedTasks = loadCompletedTasks();
+            const deletedTasks = loadDeletedTasks();
+            let html = '';
+
+            Object.entries(tasksData).forEach(([section, tasks]) => {
+                const activeTasks = tasks.filter(task => {
+                    const taskKey = section + '|' + task;
+                    return !completedTasks[taskKey] && !deletedTasks[taskKey];
+                });
+
+                if (activeTasks.length === 0) return;
+
+                // Sort tasks by urgency (most urgent first)
+                const sortedTasks = activeTasks.sort((taskA, taskB) => {
+                    const keyA = section + '|' + taskA;
+                    const keyB = section + '|' + taskB;
+                    const urgencyA = calculateTaskUrgency(keyA);
+                    const urgencyB = calculateTaskUrgency(keyB);
+
+                    // Sort by daysUntilDue ascending (smallest first = most urgent)
+                    return urgencyA.daysUntilDue - urgencyB.daysUntilDue;
+                });
+
+                html += `<div style="margin-top: 20px;">
+                    <h4 style="margin: 15px 0 10px 0; padding: 10px 0; border-bottom: 2px solid var(--accent); color: var(--primary);">${section}</h4>
+                `;
+
+                sortedTasks.forEach((task, idx) => {
+                    const taskKey = section + '|' + task;
+                    const dueDate = dueDates[taskKey];
+                    const title = taskTitles[taskKey];
+                    const description = taskDescriptions[taskKey];
+                    const displayText = description || task;
+                    const urgency = calculateTaskUrgency(taskKey);
+
+                    const dueDateHtml = dueDate ? `<div class="task-due-date">📅 ${dueDate}</div>` : '';
+                    const titleHtml = title ? `<div style="font-size: 12px; color: var(--accent); font-weight: 500; margin-bottom: 4px;">🏷️ ${escapeHtml(title)}</div>` : '';
+
+                    // Add visual indicator for urgent tasks (due within 2 days)
+                    const urgentClass = urgency.isUrgent ? 'urgent' : '';
+                    const urgentBorder = urgency.isUrgent ? 'border-left: 4px solid var(--danger);' : '';
+                    const urgentBg = urgency.isUrgent ? 'background: rgba(231, 76, 60, 0.15);' : '';
+
+                    html += `
+                        <div class="task-item ${urgentClass}" data-section="${section}" data-task="${escapeHtml(task)}" data-key="${taskKey}" style="${urgentBorder} ${urgentBg}">
+                            <input type="checkbox" class="task-checkbox" onclick="toggleTaskComplete('${taskKey.replace(/'/g, "\\'")}')" />
+                            <div class="task-content">
+                                ${titleHtml}
+                                <div class="task-text" style="${description ? 'white-space: pre-wrap; word-break: break-word;' : ''}">${escapeHtml(displayText)}</div>
+                                ${dueDateHtml}
+                            </div>
+                            <div class="task-actions">
+                                <button class="task-btn" onclick="editTask('${taskKey.replace(/'/g, "\\'")}')">Editar</button>
+                            </div>
+                        </div>
+                    `;
+                });
+
+                html += '</div>';
+            });
+
+            container.innerHTML = html || '<div class="empty-state">Sin tareas pendientes</div>';
+        }
+
+        function renderCompletedTasks() {
+            const container = document.getElementById('completed-tasks-list');
+            const dueDates = loadDueDates();
+            const taskTitles = loadTaskTitles();
+            const taskDescriptions = loadTaskDescriptions();
+            const completedTasks = loadCompletedTasks();
+            const deletedTasks = loadDeletedTasks();
+            const urgentTasks = loadUrgentTasks();
+            let html = '';
+
+            Object.entries(tasksData).forEach(([section, tasks]) => {
+                const completed = tasks.filter(task => {
+                    const taskKey = section + '|' + task;
+                    return completedTasks[taskKey] && !deletedTasks[taskKey];
+                });
+
+                if (completed.length === 0) return;
+
+                // Sort tasks by urgency (most urgent first)
+                const sortedCompleted = completed.sort((taskA, taskB) => {
+                    const keyA = section + '|' + taskA;
+                    const keyB = section + '|' + taskB;
+                    const urgencyA = calculateTaskUrgency(keyA);
+                    const urgencyB = calculateTaskUrgency(keyB);
+
+                    // Sort by daysUntilDue ascending (smallest first = most urgent)
+                    return urgencyA.daysUntilDue - urgencyB.daysUntilDue;
+                });
+
+                html += `<div style="margin-top: 20px;">
+                    <h4 style="margin: 15px 0 10px 0; padding: 10px 0; border-bottom: 2px solid var(--accent); color: var(--primary);">${section}</h4>
+                `;
+
+                sortedCompleted.forEach((task, idx) => {
+                    const taskKey = section + '|' + task;
+                    const dueDate = dueDates[taskKey];
+                    const title = taskTitles[taskKey];
+                    const description = taskDescriptions[taskKey];
+                    const displayText = description || task;
+                    const urgency = calculateTaskUrgency(taskKey);
+                    const isManuallyUrgent = urgentTasks[taskKey] || false;
+                    const isUrgent = urgency.isUrgent || isManuallyUrgent;
+
+                    const dueDateHtml = dueDate ? `<div class="task-due-date">📅 ${dueDate}</div>` : '';
+                    const titleHtml = title ? `<div style="font-size: 12px; color: var(--accent); font-weight: 500; margin-bottom: 4px;">🏷️ ${escapeHtml(title)}</div>` : '';
+                    const urgentBadge = isManuallyUrgent ? '<span class="badge urgent">🚨 URGENTE</span>' : '';
+
+                    // Add visual indicator for urgent tasks (due within 2 days or manually marked)
+                    const urgentClass = isUrgent ? 'urgent' : '';
+                    const urgentBorder = isUrgent ? 'border-left: 4px solid var(--danger);' : '';
+                    const urgentBg = isUrgent ? 'background: rgba(231, 76, 60, 0.15);' : '';
+
+                    html += `
+                        <div class="task-item ${urgentClass}" data-section="${section}" data-task="${escapeHtml(task)}" data-key="${taskKey}" style="opacity: 0.6; ${urgentBorder} ${urgentBg}">
+                            <input type="checkbox" class="task-checkbox" checked="checked" onclick="toggleTaskComplete('${taskKey.replace(/'/g, "\\'")}')" />
+                            <div class="task-content">
+                                ${titleHtml}
+                                <div class="task-text" style="text-decoration: line-through; ${description ? 'white-space: pre-wrap; word-break: break-word;' : ''}">${escapeHtml(displayText)} ${urgentBadge}</div>
+                                ${dueDateHtml}
+                            </div>
+                            <div class="task-actions">
+                                <button class="task-btn" onclick="editTask('${taskKey.replace(/'/g, "\\'")}')">Editar</button>
+                            </div>
+                        </div>
+                    `;
+                });
+
+                html += '</div>';
+            });
+
+            container.innerHTML = html || '<div class="empty-state">Sin tareas completadas</div>';
+        }
+
+        function renderTasksCalendar() {
+            const container = document.getElementById('tasks-list');
+            const dueDates = loadDueDates();
+            const taskTitles = loadTaskTitles();
+            const taskDescriptions = loadTaskDescriptions();
+            const taskCategories = loadTaskCategories();
+            const completedTasks = loadCompletedTasks();
+            const deletedTasks = loadDeletedTasks();
+
+            // Collect all active tasks with their categories and due dates
+            const allTasks = [];
+            Object.entries(tasksData).forEach(([section, tasks]) => {
+                tasks.forEach((taskText, idx) => {
+                    const taskKey = section + '|' + taskText;
+                    if (!completedTasks[taskKey] && !deletedTasks[taskKey]) {
+                        allTasks.push({
+                            key: taskKey,
+                            text: taskText,
+                            category: taskCategories[taskKey] || section,
+                            dueDate: dueDates[taskKey] || null,
+                            title: taskTitles[taskKey] || null,
+                            description: taskDescriptions[taskKey] || taskText
+                        });
+                    }
+                });
+            });
+
+            // Add new tasks from localStorage
+            const newTasks = loadNewTasks();
+            Object.entries(newTasks).forEach(([category, tasks]) => {
+                tasks.forEach(task => {
+                    if (!completedTasks[task.key] && !deletedTasks[task.key]) {
+                        allTasks.push({
+                            key: task.key,
+                            text: task.description || task.title,
+                            category: category,
+                            dueDate: task.dueDate || null,
+                            title: task.title || null,
+                            description: task.description || task.title
+                        });
+                    }
+                });
+            });
+
+            // Group tasks by due date
+            const tasksByDate = {};
+            const undatedTasks = [];
+
+            allTasks.forEach(task => {
+                if (task.dueDate) {
+                    if (!tasksByDate[task.dueDate]) {
+                        tasksByDate[task.dueDate] = [];
+                    }
+                    tasksByDate[task.dueDate].push(task);
+                } else {
+                    undatedTasks.push(task);
+                }
+            });
+
+            // Sort dates
+            const sortedDates = Object.keys(tasksByDate).sort();
+
+            // Build HTML — incluir botón de delegación y select-all checkbox
+            let html = `
+                <div style="margin-bottom: 20px; display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
+                    <button onclick="openAddTaskModal()" style="padding: 10px 16px; background: var(--accent); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: 500;">➕ Nueva tarea</button>
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                        <input type="checkbox" id="select-all-tasks" onchange="toggleSelectAllTasks()" style="width: 20px; height: 20px; cursor: pointer; accent-color: var(--accent);">
+                        <span style="font-size: 13px; color: var(--secondary);">Seleccionar todas</span>
+                    </label>
+                    <button onclick="deselectSelectedTasks()" style="padding: 8px 12px; background: var(--secondary); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: 500; font-size: 12px;">✕ Deseleccionar seleccionadas</button>
+                    <button onclick="delegateSelectedTasks()" style="padding: 10px 16px; background: var(--accent); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: 500;">📧 Delegar seleccionadas</button>
+                    <button id="download-pdf-btn" style="padding: 10px 16px; background: var(--accent); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: 500;">🚀 Descargar Status PDF</button>
+                    <span style="font-size: 12px; color: var(--secondary);">Selecciona tareas y haz click para crear un email a Josefo</span>
+                </div>
+            `;
+
+            // Render tasks by date
+            sortedDates.forEach(dateStr => {
+                const date = new Date(dateStr + 'T00:00:00');
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                const tomorrow = new Date(today);
+                tomorrow.setDate(tomorrow.getDate() + 1);
+
+                let dateLabel = dateStr;
+                if (date.getTime() === today.getTime()) {
+                    dateLabel = '📅 Hoy - ' + dateStr;
+                } else if (date.getTime() === tomorrow.getTime()) {
+                    dateLabel = '📅 Mañana - ' + dateStr;
+                } else {
+                    dateLabel = '📅 ' + dateStr;
+                }
+
+                html += `<div class="day-group">
+                    <div class="day-header">${escapeHtml(dateLabel)}</div>
+                    <div class="day-tasks">`;
+
+                tasksByDate[dateStr].forEach(task => {
+                    const categoryColor = task.category === 'RESERVA X' ? 'var(--primary)' :
+                                        task.category === 'CASA X' ? 'var(--accent)' : 'var(--secondary)';
+
+                    const urgentTasks = loadUrgentTasks();
+                    const isUrgent = urgentTasks[task.key] || false;
+                    const urgentClass = isUrgent ? 'urgent-task' : '';
+                    const urgentBadge = isUrgent ? '<span class="badge urgent">🚨 URGENTE</span>' : '';
+
+                    html += `
+                        <div class="task-draggable ${urgentClass}" draggable="true" data-task-key="${escapeHtml(task.key)}" data-due-date="${dateStr}" ondragstart="handleTaskDragStart(event)" ondragover="handleTaskDragOver(event)" ondrop="handleTaskDrop(event, '${dateStr}')" ondragend="handleTaskDragEnd(event)">
+                            <div class="task-drag-content">
+                                <input type="checkbox" class="task-delegate-checkbox" data-task-key='${JSON.stringify(task.key)}' data-task-title="${escapeHtml(task.title || task.text)}" data-task-desc="${escapeHtml(task.description)}" data-task-cat="${escapeHtml(task.category)}" data-task-due="${dateStr}" onchange="updateSelectAllState()" style="width: 18px; height: 18px; margin-right: 12px; margin-top: 2px; cursor: pointer; accent-color: var(--accent);">
+                                <div class="task-drag-text">
+                                    <div class="task-drag-title">${escapeHtml(task.title || task.text)} ${urgentBadge}</div>
+                                    <div class="task-drag-description">${escapeHtml(task.description)}</div>
+                                    <div class="task-drag-category" style="color: ${categoryColor}; border-color: ${categoryColor};">${task.category}</div>
+                                </div>
+                                <div class="task-drag-actions">
+                                    <button class="task-drag-btn" onclick='quickToggleUrgent(${JSON.stringify(task.key)})' style="background: ${isUrgent ? '#ff6b6b' : '#f39c12'}; color: white;" title="Marcar como urgente">${isUrgent ? '🚨' : '⏰'}</button>
+                                    <button class="task-drag-btn" onclick='editTask(${JSON.stringify(task.key)})' style="background: var(--accent); color: white;">✏️</button>
+                                    <button class="task-drag-btn" onclick='toggleTaskComplete(${JSON.stringify(task.key)})' style="background: var(--success); color: white;">✓</button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+
+                html += '</div></div>';
+            });
+
+            // Render undated tasks section
+            if (undatedTasks.length > 0) {
+                html += `<div class="day-group">
+                    <div class="day-header">🔔 Sin fecha</div>
+                    <div class="day-tasks">`;
+
+                undatedTasks.forEach(task => {
+                    const categoryColor = task.category === 'RESERVA X' ? 'var(--primary)' :
+                                        task.category === 'CASA X' ? 'var(--accent)' : 'var(--secondary)';
+
+                    const urgentTasks = loadUrgentTasks();
+                    const isUrgent = urgentTasks[task.key] || false;
+                    const urgentClass = isUrgent ? 'urgent-task' : '';
+                    const urgentBadge = isUrgent ? '<span class="badge urgent">🚨 URGENTE</span>' : '';
+
+                    html += `
+                        <div class="task-draggable ${urgentClass}" draggable="true" data-task-key="${escapeHtml(task.key)}" ondragstart="handleTaskDragStart(event)" ondragover="handleTaskDragOver(event)" ondrop="handleTaskDropNoDate(event)" ondragend="handleTaskDragEnd(event)">
+                            <div class="task-drag-content">
+                                <input type="checkbox" class="task-delegate-checkbox" data-task-key='${JSON.stringify(task.key)}' data-task-title="${escapeHtml(task.title || task.text)}" data-task-desc="${escapeHtml(task.description)}" data-task-cat="${escapeHtml(task.category)}" data-task-due="Sin fecha" onchange="updateSelectAllState()" style="width: 18px; height: 18px; margin-right: 12px; margin-top: 2px; cursor: pointer; accent-color: var(--accent);">
+                                <div class="task-drag-text">
+                                    <div class="task-drag-title">${escapeHtml(task.title || task.text)} ${urgentBadge}</div>
+                                    <div class="task-drag-description">${escapeHtml(task.description)}</div>
+                                    <div class="task-drag-category" style="color: ${categoryColor}; border-color: ${categoryColor};">${task.category}</div>
+                                </div>
+                                <div class="task-drag-actions">
+                                    <button class="task-drag-btn" onclick='quickToggleUrgent(${JSON.stringify(task.key)})' style="background: ${isUrgent ? '#ff6b6b' : '#f39c12'}; color: white;" title="Marcar como urgente">${isUrgent ? '🚨' : '⏰'}</button>
+                                    <button class="task-drag-btn" onclick='editTask(${JSON.stringify(task.key)})' style="background: var(--accent); color: white;">✏️</button>
+                                    <button class="task-drag-btn" onclick='toggleTaskComplete(${JSON.stringify(task.key)})' style="background: var(--success); color: white;">✓</button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+
+                html += '</div></div>';
+            }
+
+            // Show empty state if no tasks
+            if (allTasks.length === 0) {
+                html = '<div class="empty-state">📭 No hay tareas pendientes</div>';
+            }
+
+            container.innerHTML = html;
+            // Set correct initial state for select-all checkbox
+            updateSelectAllState();
+        }
+
+        function handleTaskDragStart(event) {
+            const taskElement = event.currentTarget;
+            const taskKey = taskElement.getAttribute('data-task-key');
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', taskKey);
+            taskElement.classList.add('dragging');
+        }
+
+        function handleTaskDragOver(event) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            const taskElement = event.currentTarget;
+            taskElement.classList.add('drag-over');
+        }
+
+        function handleTaskDrop(event, targetDate) {
+            event.preventDefault();
+            event.stopPropagation();
+            const taskKey = event.dataTransfer.getData('text/plain');
+            const taskElement = event.currentTarget;
+            taskElement.classList.remove('drag-over');
+
+            // Update the due date in localStorage
+            const dueDates = loadDueDates();
+            dueDates[taskKey] = targetDate;
+            saveDueDates(dueDates);
+
+            // Refresh the calendar view
+            renderTasksCalendar();
+        }
+
+        function handleTaskDropNoDate(event) {
+            event.preventDefault();
+            event.stopPropagation();
+            const taskKey = event.dataTransfer.getData('text/plain');
+            const taskElement = event.currentTarget;
+            taskElement.classList.remove('drag-over');
+
+            // Remove the due date from localStorage
+            const dueDates = loadDueDates();
+            delete dueDates[taskKey];
+            saveDueDates(dueDates);
+
+            // Refresh the calendar view
+            renderTasksCalendar();
+        }
+
+        function handleTaskDragEnd(event) {
+            event.currentTarget.classList.remove('dragging');
+            document.querySelectorAll('.task-draggable').forEach(el => {
+                el.classList.remove('drag-over');
+            });
+        }
+
+        function filterTasks() {
+            const search = document.getElementById('task-search').value.toLowerCase();
+            const section = document.getElementById('section-filter').value;
+
+            document.querySelectorAll('.task-draggable').forEach(item => {
+                const title = item.querySelector('.task-drag-title')?.textContent || '';
+                const description = item.querySelector('.task-drag-description')?.textContent || '';
+                const category = item.querySelector('.task-drag-category')?.textContent || '';
+                const text = (title + ' ' + description + ' ' + category).toLowerCase();
+
+                const itemCategory = item.querySelector('.task-drag-category')?.textContent || '';
+                const matchesSearch = search === '' || text.includes(search);
+                const matchesSection = section === '' || itemCategory === section;
+
+                item.style.display = (matchesSearch && matchesSection) ? 'block' : 'none';
+            });
+        }
+
+        function renderSummaryTable() {
+            const container = document.getElementById('summary-table');
+            const sections = [
+                { name: 'RESERVA X', icon: '📋' },
+                { name: 'CASA X', icon: '🏠' },
+                { name: 'ALDEA X', icon: '🌳' }
+            ];
+
+            let html = '';
+            sections.forEach(section => {
+                const tasks = tasksData[section.name] || [];
+                const pending = tasks.length;
+
+                html += `<tr>
+                    <td>${section.icon} ${section.name}</td>
+                    <td><strong>${pending}</strong></td>
+                    <td><span class="status-badge warning"></span> En Progreso</td>
+                    <td>Hace 2 días</td>
+                </tr>`;
+            });
+
+            container.innerHTML = html;
+        }
+
+        function updateMetrics() {
+            const totalTasks = Object.values(tasksData).reduce((sum, arr) => sum + arr.length, 0);
+            document.getElementById('metric-urgent').textContent = totalTasks;
+        }
+
+        function updateSyncTime() {
+            const now = new Date().toLocaleTimeString('es-ES');
+            document.getElementById('sync-time').textContent = now;
+            document.getElementById('last-update').textContent = now;
+        }
+
+        function toggleDone() {
+            // Lógica para mostrar/ocultar tareas completadas
+            alert('Esta función mostraría tareas completadas');
+        }
+
+        function exportTasks() {
+            // CSV export
+            let csv = 'Sección,Tarea,Estado\n';
+            Object.entries(tasksData).forEach(([section, tasks]) => {
+                tasks.forEach(task => {
+                    csv += `"${section}","${task.replace(/"/g, '""')}","Pendiente"\n`;
+                });
+            });
+
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `TASKS_${new Date().toISOString().split('T')[0]}.csv`;
+            a.click();
+        }
+
+        function filterCompletedTasks() {
+            const search = document.getElementById('completed-task-search').value.toLowerCase();
+            const section = document.getElementById('completed-section-filter').value;
+
+            document.querySelectorAll('#completed-tasks-list .task-item').forEach(item => {
+                const text = item.textContent.toLowerCase();
+                const itemSection = item.getAttribute('data-section') || '';
+                const matchesSearch = search === '' || text.includes(search);
+                const matchesSection = section === '' || itemSection === section;
+
+                item.style.display = (matchesSearch && matchesSection) ? 'flex' : 'none';
+            });
+        }
+
+        function exportCompletedTasks() {
+            // CSV export for completed tasks
+            const completedTasks = loadCompletedTasks();
+            let csv = 'Sección,Tarea,Estado\n';
+
+            Object.entries(tasksData).forEach(([section, tasks]) => {
+                tasks.forEach(task => {
+                    const taskKey = section + '|' + task;
+                    if (completedTasks[taskKey]) {
+                        csv += `"${section}","${task.replace(/"/g, '""')}","Completada"\n`;
+                    }
+                });
+            });
+
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `TASKS_COMPLETED_${new Date().toISOString().split('T')[0]}.csv`;
+            a.click();
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // localStorage functions for due dates and titles
+        function loadDueDates() {
+            const stored = localStorage.getItem('taskDueDates');
+            return stored ? JSON.parse(stored) : {};
+        }
+
+        function saveDueDates(dueDates) {
+            localStorage.setItem('taskDueDates', JSON.stringify(dueDates));
+        }
+
+        function loadTaskTitles() {
+            const stored = localStorage.getItem('taskTitles');
+            return stored ? JSON.parse(stored) : {};
+        }
+
+        function saveTaskTitles(taskTitles) {
+            localStorage.setItem('taskTitles', JSON.stringify(taskTitles));
+        }
+
+        function loadTaskDescriptions() {
+            const stored = localStorage.getItem('taskDescriptions');
+            return stored ? JSON.parse(stored) : {};
+        }
+
+        function saveTaskDescriptions(taskDescriptions) {
+            localStorage.setItem('taskDescriptions', JSON.stringify(taskDescriptions));
+        }
+
+        function loadCompletedTasks() {
+            const stored = localStorage.getItem('completedTasks');
+            return stored ? JSON.parse(stored) : {};
+        }
+
+        function saveCompletedTasks(completedTasks) {
+            localStorage.setItem('completedTasks', JSON.stringify(completedTasks));
+        }
+
+        function loadDeletedTasks() {
+            const stored = localStorage.getItem('deletedTasks');
+            return stored ? JSON.parse(stored) : {};
+        }
+
+        function saveDeletedTasks(deletedTasks) {
+            localStorage.setItem('deletedTasks', JSON.stringify(deletedTasks));
+        }
+
+        function loadTaskCategories() {
+            const stored = localStorage.getItem('taskCategories');
+            return stored ? JSON.parse(stored) : {};
+        }
+
+        function saveTaskCategories(taskCategories) {
+            localStorage.setItem('taskCategories', JSON.stringify(taskCategories));
+        }
+
+        function loadUrgentTasks() {
+            const stored = localStorage.getItem('urgentTasks');
+            return stored ? JSON.parse(stored) : {};
+        }
+
+        function saveUrgentTasks(urgentTasks) {
+            localStorage.setItem('urgentTasks', JSON.stringify(urgentTasks));
+        }
+
+        // Helper function to calculate days until due date and urgency level
+        function calculateTaskUrgency(taskKey) {
+            const dueDates = loadDueDates();
+            const dueDate = dueDates[taskKey];
+
+            if (!dueDate) {
+                return { daysUntilDue: Infinity, urgency: 'low', isUrgent: false };
+            }
+
+            const due = new Date(dueDate);
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            due.setHours(0, 0, 0, 0);
+
+            const diffTime = due - today;
+            const daysUntilDue = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+            let urgency = 'low';
+            let isUrgent = false;
+
+            if (daysUntilDue <= 2 && daysUntilDue >= 0) {
+                urgency = 'high';
+                isUrgent = true;
+            } else if (daysUntilDue < 0) {
+                urgency = 'overdue';
+                isUrgent = true;
+            } else if (daysUntilDue <= 7) {
+                urgency = 'medium';
+            }
+
+            return { daysUntilDue, urgency, isUrgent };
+        }
+
+        function toggleTaskComplete(taskKey) {
+            const completedTasks = loadCompletedTasks();
+            if (completedTasks[taskKey]) {
+                delete completedTasks[taskKey];
+            } else {
+                completedTasks[taskKey] = true;
+            }
+            saveCompletedTasks(completedTasks);
+            renderTasksCalendar();
+            renderCompletedTasks();
+        }
+
+        function quickToggleUrgent(taskKey) {
+            const urgentTasks = loadUrgentTasks();
+            if (urgentTasks[taskKey]) {
+                delete urgentTasks[taskKey];
+            } else {
+                urgentTasks[taskKey] = true;
+            }
+            saveUrgentTasks(urgentTasks);
+            renderTasksCalendar();
+            // Update Status Operativo to show/hide this task in urgent list
+            loadOperativeStatus();
+        }
+
+        // Edit modal functions
+        function editTask(taskKey) {
+            const modal = document.getElementById('edit-modal');
+            const textarea = document.getElementById('edit-task-name');
+            const dateInput = document.getElementById('edit-due-date');
+            const titleInput = document.getElementById('edit-task-title');
+            const categorySelect = document.getElementById('edit-task-category');
+            const urgentCheckbox = document.getElementById('edit-task-urgent');
+
+            // Extract task text from taskKey (format: "section|tasktext")
+            const taskText = taskKey.split('|').slice(1).join('|');
+            const category = taskKey.split('|')[0];
+            const dueDates = loadDueDates();
+            const taskTitles = loadTaskTitles();
+            const taskDescriptions = loadTaskDescriptions();
+            const taskCategories = loadTaskCategories();
+            const urgentTasks = loadUrgentTasks();
+
+            textarea.value = taskDescriptions[taskKey] || taskText;
+            dateInput.value = dueDates[taskKey] || '';
+            titleInput.value = taskTitles[taskKey] || '';
+            categorySelect.value = taskCategories[taskKey] || category;
+            urgentCheckbox.checked = urgentTasks[taskKey] || false;
+
+            window.currentEditKey = taskKey;
+            modal.classList.add('active');
+            titleInput.focus();
+        }
+
+        function saveTaskEdit() {
+            const taskKey = window.currentEditKey;
+            const dateInput = document.getElementById('edit-due-date');
+            const titleInput = document.getElementById('edit-task-title');
+            const textarea = document.getElementById('edit-task-name');
+            const categorySelect = document.getElementById('edit-task-category');
+            const urgentCheckbox = document.getElementById('edit-task-urgent');
+            const dueDate = dateInput.value;
+            const title = titleInput.value.trim();
+            const description = textarea.value.trim();
+            const category = categorySelect.value;
+            const isUrgent = urgentCheckbox.checked;
+
+            // Save due dates
+            const dueDates = loadDueDates();
+            if (dueDate) {
+                dueDates[taskKey] = dueDate;
+            } else {
+                delete dueDates[taskKey];
+            }
+            saveDueDates(dueDates);
+
+            // Save titles
+            const taskTitles = loadTaskTitles();
+            if (title) {
+                taskTitles[taskKey] = title;
+            } else {
+                delete taskTitles[taskKey];
+            }
+            saveTaskTitles(taskTitles);
+
+            // Save descriptions
+            const taskDescriptions = loadTaskDescriptions();
+            if (description) {
+                taskDescriptions[taskKey] = description;
+            } else {
+                delete taskDescriptions[taskKey];
+            }
+            saveTaskDescriptions(taskDescriptions);
+
+            // Save categories
+            const taskCategories = loadTaskCategories();
+            if (category) {
+                taskCategories[taskKey] = category;
+            } else {
+                delete taskCategories[taskKey];
+            }
+            saveTaskCategories(taskCategories);
+
+            // Save urgent status
+            const urgentTasks = loadUrgentTasks();
+            if (isUrgent) {
+                urgentTasks[taskKey] = true;
+            } else {
+                delete urgentTasks[taskKey];
+            }
+            saveUrgentTasks(urgentTasks);
+
+            closeEditModal();
+            renderTasksCalendar();
+            renderCompletedTasks();
+        }
+
+        function closeEditModal() {
+            const modal = document.getElementById('edit-modal');
+            modal.classList.remove('active');
+            window.currentEditKey = null;
+        }
+
+        function deleteTaskWithConfirm() {
+            if (confirm('¿Estás seguro que quieres eliminar esta tarea? No se puede deshacer.')) {
+                deleteTask();
+            }
+        }
+
+        function deleteTask() {
+            const taskKey = window.currentEditKey;
+            const deletedTasks = loadDeletedTasks();
+            deletedTasks[taskKey] = true;
+            saveDeletedTasks(deletedTasks);
+
+            closeEditModal();
+            renderTasksCalendar();
+            renderCompletedTasks();
+        }
+
+        // Delegation function
+        // Helper function to convert YYYY-MM-DD to "Martes 12 de mayo del 2026"
+        function formatDateInSpanish(dateString) {
+            const date = new Date(dateString + 'T00:00:00');
+            const days = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+            const months = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+            const dayName = days[date.getDay()];
+            const dayNum = date.getDate();
+            const monthName = months[date.getMonth()];
+            const year = date.getFullYear();
+
+            return `${dayName} ${dayNum} de ${monthName} del ${year}`;
+        }
+
+        async function delegateSelectedTasks() {
+            // Recopilar tareas seleccionadas de ambas tabs
+            // Tab 4 (Pending): class task-delegate-checkbox, dentro de .task-draggable
+            // Tab 5 (Completed): class task-checkbox, dentro de .task-item
+
+            // Método: Buscar en los contenedores específicos y filtrar por .checked property
+            const tasksListContainer = document.getElementById('tasks-list');
+            const completedListContainer = document.getElementById('completed-tasks-list');
+
+            const pendingCheckboxes = tasksListContainer ?
+                Array.from(tasksListContainer.querySelectorAll('.task-delegate-checkbox')).filter(cb => cb.checked) : [];
+
+            const completedCheckboxes = completedListContainer ?
+                Array.from(completedListContainer.querySelectorAll('.task-checkbox')).filter(cb => cb.checked) : [];
+
+            const allCheckboxes = [...pendingCheckboxes, ...completedCheckboxes];
+
+            if (allCheckboxes.length === 0) {
+                alert('Selecciona al menos una tarea para delegar.');
+                return;
+            }
+
+            const selectedTasks = allCheckboxes.map(checkbox => {
+                let title = '', dueDate = 'Sin fecha', category = '';
+
+                // Extraer datos según estructura del contenedor
+                if (checkbox.closest('.task-draggable')) {
+                    // Tab 4: está dentro de .task-draggable
+                    title = checkbox.getAttribute('data-task-title') || '';
+                    dueDate = checkbox.getAttribute('data-task-due') || 'Sin fecha';
+                    category = checkbox.getAttribute('data-task-cat') || '';
+                } else if (checkbox.closest('.task-item')) {
+                    // Tab 5: está dentro de .task-item
+                    const taskItem = checkbox.closest('.task-item');
+                    const titleElement = taskItem.querySelector('.task-text');
+                    const titleWithStrike = titleElement ? titleElement.textContent.trim() : '';
+                    title = titleWithStrike.replace(/🚨 URGENTE/g, '').trim();
+
+                    const dueDateElement = taskItem.querySelector('.task-due-date');
+                    dueDate = dueDateElement ? dueDateElement.textContent.replace('📅 ', '').trim() : 'Sin fecha';
+                    category = taskItem.getAttribute('data-section') || '';
+                }
+
+                return {
+                    title: title,
+                    description: title,
+                    category: category,
+                    dueDate: dueDate
+                };
+            });
+
+            // Agrupar por categoría
+            const tasksByCategory = {};
+            selectedTasks.forEach(task => {
+                if (!tasksByCategory[task.category]) {
+                    tasksByCategory[task.category] = [];
+                }
+                tasksByCategory[task.category].push(task);
+            });
+
+            // Construir el contenido HTML del email
+            let emailHTML = `<html><body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+                <p>Hola Josefo,</p>
+                <p>Te delego las siguientes tareas:</p>
+            `;
+
+            Object.entries(tasksByCategory).forEach(([category, tasks]) => {
+                emailHTML += `
+                <h3 style="margin-top: 20px; margin-bottom: 12px; color: #333;">${category}</h3>
+                <ul style="margin: 0 0 20px 0; padding-left: 20px;">
+                `;
+
+                tasks.forEach(task => {
+                    const formattedDate = formatDateInSpanish(task.dueDate);
+                    const taskTitle = task.title || task.description;
+
+                    emailHTML += `<li style="margin-bottom: 10px;">`;
+                    emailHTML += `<strong>${taskTitle}</strong>`;
+
+                    if (task.description && task.description !== task.title) {
+                        emailHTML += `<br><span style="color: #666;">${task.description}</span>`;
+                    }
+
+                    emailHTML += `<br><i style="background-color: yellow;">${formattedDate}</i>`;
+                    emailHTML += `</li>`;
+                });
+
+                emailHTML += `</ul>`;
+            });
+
+            emailHTML += `
+                <p style="margin-top: 24px; border-top: 1px solid #ddd; padding-top: 16px;">
+                    Gracias,<br>
+                    <strong>Julio</strong>
+                </p>
+            </body></html>
+            `;
+
+            // Llamar a create_draft de Gmail con HTML
+            try {
+                const result = await window.cowork.callMcpTool('mcp__9e81dd12-6ed1-4ac9-98b5-58303a064c18__create_draft', {
+                    to: ['josefo@casax.mx'],
+                    subject: 'Tareas delegadas — ' + new Date().toLocaleDateString('es-MX'),
+                    htmlBody: emailHTML
+                });
+
+                alert(`✓ Borrador creado exitosamente en tu email. Puedes revisar y enviar desde Gmail. Se delegaron ${allCheckboxes.length} tareas.`);
+
+                // Desseleccionar checkboxes (usar la variable correcta)
+                allCheckboxes.forEach(cb => cb.checked = false);
+                updateSelectAllState();
+            } catch (error) {
+                alert(`Error al crear el borrador: ${error.message}`);
+            }
+        }
+
+        // Select-all delegation checkbox
+        function toggleSelectAllTasks() {
+            const selectAllCheckbox = document.getElementById('select-all-tasks');
+            const allCheckboxes = document.querySelectorAll('.task-delegate-checkbox');
+            allCheckboxes.forEach(cb => {
+                cb.checked = selectAllCheckbox.checked;
+            });
+        }
+
+        // Deselect only the currently selected checkboxes
+        function deselectSelectedTasks() {
+            const selectedCheckboxes = document.querySelectorAll('.task-delegate-checkbox:checked');
+            selectedCheckboxes.forEach(cb => {
+                cb.checked = false;
+            });
+            updateSelectAllState();
+        }
+
+        // Update select-all state based on individual checkboxes
+        function updateSelectAllState() {
+            const allCheckboxes = document.querySelectorAll('.task-delegate-checkbox');
+            const selectAllCheckbox = document.getElementById('select-all-tasks');
+            const checkedCount = document.querySelectorAll('.task-delegate-checkbox:checked').length;
+            selectAllCheckbox.checked = checkedCount === allCheckboxes.length && allCheckboxes.length > 0;
+        }
+
+        // New task creation functions
+        function openAddTaskModal() {
+            const modal = document.getElementById('add-task-modal');
+            if (modal) {
+                modal.style.display = 'flex';
+                // Clear form fields
+                document.getElementById('new-task-category').value = 'RESERVA X';
+                document.getElementById('new-task-text').value = '';
+                document.getElementById('new-task-title').value = '';
+                document.getElementById('new-task-due-date').value = '';
+                // Focus on first field
+                document.getElementById('new-task-text').focus();
+            }
+        }
+
+        function closeAddTaskModal() {
+            const modal = document.getElementById('add-task-modal');
+            if (modal) {
+                modal.style.display = 'none';
+            }
+        }
+
+        function loadNewTasks() {
+            const newTasks = localStorage.getItem('newTasks');
+            if (!newTasks) {
+                return { 'RESERVA X': [], 'CASA X': [], 'ALDEA X': [] };
+            }
+            try {
+                return JSON.parse(newTasks);
+            } catch (e) {
+                return { 'RESERVA X': [], 'CASA X': [], 'ALDEA X': [] };
+            }
+        }
+
+        function saveNewTasksToStorage(newTasks) {
+            localStorage.setItem('newTasks', JSON.stringify(newTasks));
+        }
+
+        function saveNewTask() {
+            const category = document.getElementById('new-task-category').value;
+            const description = document.getElementById('new-task-text').value.trim();
+            const title = document.getElementById('new-task-title').value.trim();
+            const dueDate = document.getElementById('new-task-due-date').value;
+
+            // Validate input
+            if (!description && !title) {
+                alert('Ingresa al menos una descripción o título para la tarea.');
+                return;
+            }
+
+            if (!dueDate) {
+                alert('Selecciona una fecha de vencimiento.');
+                return;
+            }
+
+            // Create new task with unique key
+            const taskKey = `new_${Date.now()}`;
+            const newTask = {
+                key: taskKey,
+                title: title || description.substring(0, 50),
+                description: description,
+                category: category,
+                dueDate: dueDate
+            };
+
+            // Load existing new tasks
+            const newTasks = loadNewTasks();
+
+            // Add to category
+            if (!newTasks[category]) {
+                newTasks[category] = [];
+            }
+            newTasks[category].push(newTask);
+
+            // Save to localStorage
+            saveNewTasksToStorage(newTasks);
+
+            // Update metadata in existing localStorage structures
+            const taskTitles = loadTaskTitles();
+            const taskDescriptions = loadTaskDescriptions();
+            const taskDueDates = loadDueDates();
+
+            taskTitles[taskKey] = newTask.title;
+            taskDescriptions[taskKey] = newTask.description;
+            taskDueDates[taskKey] = newTask.dueDate;
+
+            localStorage.setItem('taskTitles', JSON.stringify(taskTitles));
+            localStorage.setItem('taskDescriptions', JSON.stringify(taskDescriptions));
+            localStorage.setItem('taskDueDates', JSON.stringify(taskDueDates));
+
+            // Close modal
+            closeAddTaskModal();
+
+            // Refresh display
+            renderTasksCalendar();
+
+            alert('✓ Tarea agregada exitosamente.');
+        }
+
+        // Backup and restore functions
+        function downloadBackup() {
+            const backup = {
+                timestamp: new Date().toISOString(),
+                taskDueDates: loadDueDates(),
+                taskTitles: loadTaskTitles(),
+                taskDescriptions: loadTaskDescriptions(),
+                taskCategories: loadTaskCategories(),
+                completedTasks: loadCompletedTasks(),
+                urgentTasks: loadUrgentTasks()
+            };
+
+            const backupJson = JSON.stringify(backup, null, 2);
+            const blob = new Blob([backupJson], { type: 'application/json' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `BACKUP_TASKS_${new Date().toISOString().split('T')[0]}_${new Date().toTimeString().split(' ')[0].replace(/:/g, '-')}.json`;
+            a.click();
+            window.URL.revokeObjectURL(url);
+
+            // Save backup timestamp to localStorage for display
+            localStorage.setItem('lastBackupTime', new Date().toLocaleString('es-MX'));
+            updateBackupTimestamp();
+        }
+
+        function restoreBackup(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const backup = JSON.parse(e.target.result);
+
+                    // Validate backup structure (taskCategories is optional for backward compatibility)
+                    if (!backup.taskDueDates || !backup.taskTitles || !backup.taskDescriptions || !backup.completedTasks) {
+                        alert('Archivo de backup inválido. Falta estructura de datos.');
+                        return;
+                    }
+
+                    // Restore all data
+                    localStorage.setItem('taskDueDates', JSON.stringify(backup.taskDueDates));
+                    localStorage.setItem('taskTitles', JSON.stringify(backup.taskTitles));
+                    localStorage.setItem('taskDescriptions', JSON.stringify(backup.taskDescriptions));
+                    localStorage.setItem('completedTasks', JSON.stringify(backup.completedTasks));
+
+                    // Restore taskCategories if present (backward compatible with older backups)
+                    if (backup.taskCategories) {
+                        localStorage.setItem('taskCategories', JSON.stringify(backup.taskCategories));
+                    }
+
+                    // Restore urgentTasks if present (backward compatible with older backups)
+                    if (backup.urgentTasks) {
+                        localStorage.setItem('urgentTasks', JSON.stringify(backup.urgentTasks));
+                    }
+
+                    localStorage.setItem('lastBackupRestored', new Date().toLocaleString('es-MX'));
+
+                    alert(`✅ Backup restaurado exitosamente.\nFecha del backup: ${new Date(backup.timestamp).toLocaleString('es-MX')}`);
+
+                    // Refresh display
+                    renderTasksCalendar();
+                    renderCompletedTasks();
+                    updateBackupTimestamp();
+                } catch (error) {
+                    alert(`❌ Error al restaurar backup: ${error.message}`);
+                }
+            };
+            reader.readAsText(file);
+
+            // Reset file input
+            event.target.value = '';
+        }
+
+        function updateBackupTimestamp() {
+            const lastBackup = localStorage.getItem('lastBackupTime');
+            const lastRestored = localStorage.getItem('lastBackupRestored');
+
+            if (lastBackup || lastRestored) {
+                let info = '';
+                if (lastBackup) info += `Último backup: ${lastBackup}`;
+                if (lastRestored) info += (info ? ' | ' : '') + `Última restauración: ${lastRestored}`;
+                console.log('Backup info: ' + info);
+            }
+        }
+
+        // Close modal when clicking outside
+        document.addEventListener('DOMContentLoaded', () => {
+            const editModal = document.getElementById('edit-modal');
+            if (editModal) {
+                editModal.addEventListener('click', (e) => {
+                    if (e.target === editModal) {
+                        closeEditModal();
+                    }
+                });
+            }
+
+            const addModal = document.getElementById('add-task-modal');
+            if (addModal) {
+                addModal.addEventListener('click', (e) => {
+                    if (e.target === addModal) {
+                        closeAddTaskModal();
+                    }
+                });
+            }
+
+            const downloadPdfBtn = document.getElementById('download-pdf-btn');
+            if (downloadPdfBtn) {
+                downloadPdfBtn.addEventListener('click', (e) => {
+                    window.addDebugLog('📥 PDF button clicked', 'info');
+                    window.toggleDebugLog(); // Mostrar debug log
+                    e.preventDefault();
+                    e.stopPropagation();
+                    downloadStatusPDF();
+                    return false;
+                }, { capture: true });
+            } else {
+                window.addDebugLog('❌ PDF button not found', 'error');
+            }
+        });
+
+        // Cargar status al abrir
+        window.addEventListener('load', () => {
+            updateSyncTime();
+            updateBackupTimestamp();
+            // Load operative status with error handling
+            loadOperativeStatus().catch(error => {
+                console.error('Error loading operative status:', error);
+            });
+        });
+        async function downloadStatusPDF() {
+            window.addDebugLog('🔄 downloadStatusPDF() iniciado', 'info');
+
+            // Prevent any print dialog from opening
+            const originalPrint = window.print;
+            window.print = () => {
+                window.addDebugLog('🚫 window.print() fue llamado pero bloqueado', 'error');
+            };
+
+            // Block keyboard shortcuts for print
+            const handleKeyDown = (e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
+                    window.addDebugLog('🚫 Cmd+P bloqueado', 'error');
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            };
+            document.addEventListener('keydown', handleKeyDown, true);
+
+            try {
+                // Añadir pequeña pausa para asegurar que window.print override esté activo
+                await new Promise(resolve => setTimeout(resolve, 50));
+                window.addDebugLog('✅ window.print() override activo', 'success');
+
+                // Buscar checkboxes seleccionados
+                const tasksListContainer = document.getElementById('tasks-list');
+                const completedListContainer = document.getElementById('completed-tasks-list');
+
+                const pendingCheckboxes = tasksListContainer ?
+                    Array.from(tasksListContainer.querySelectorAll('.task-delegate-checkbox')).filter(cb => cb.checked) : [];
+
+                const completedCheckboxes = completedListContainer ?
+                    Array.from(completedListContainer.querySelectorAll('.task-checkbox')).filter(cb => cb.checked) : [];
+
+                const allChecked = [...pendingCheckboxes, ...completedCheckboxes];
+
+                if (allChecked.length === 0) {
+                    alert('Selecciona al menos una tarea para descargar el PDF.');
+                    return;
+                }
+
+                // Extraer datos de las tareas seleccionadas
+                const selectedTasks = allChecked.map(checkbox => {
+                    let title = '', dueDate = 'Sin fecha', category = '', taskKey = '';
+
+                    if (checkbox.closest('.task-draggable')) {
+                        title = checkbox.getAttribute('data-task-title') || '';
+                        dueDate = checkbox.getAttribute('data-task-due') || 'Sin fecha';
+                        category = checkbox.getAttribute('data-task-cat') || '';
+                        taskKey = checkbox.getAttribute('data-task-key') || '';
+                    } else if (checkbox.closest('.task-item')) {
+                        const taskItem = checkbox.closest('.task-item');
+                        taskKey = taskItem.getAttribute('data-key');
+                        category = taskItem.getAttribute('data-section');
+                        const titleElement = taskItem.querySelector('.task-text');
+                        const titleWithStrike = titleElement ? titleElement.textContent.trim() : '';
+                        title = titleWithStrike.replace(/🚨 URGENTE/g, '').trim();
+                        const dueDateElement = taskItem.querySelector('.task-due-date');
+                        dueDate = dueDateElement ? dueDateElement.textContent.replace('📅 ', '').trim() : 'Sin fecha';
+                    }
+
+                    return {
+                        title: title,
+                        description: title,
+                        category: category,
+                        dueDate: dueDate,
+                        key: taskKey
+                    };
+                });
+
+                // Agrupar por categoría
+                const tasksByCategory = {};
+                selectedTasks.forEach(task => {
+                    if (!tasksByCategory[task.category]) {
+                        tasksByCategory[task.category] = [];
+                    }
+                    tasksByCategory[task.category].push(task);
+                });
+
+                // Calcular rango de semana
+                const today = new Date();
+                const weekStart = new Date(today);
+                weekStart.setDate(today.getDate() - today.getDay() + (today.getDay() === 0 ? -6 : 1));
+                const weekEnd = new Date(weekStart);
+                weekEnd.setDate(weekStart.getDate() + 6);
+
+                const weekStartStr = weekStart.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
+                const weekEndStr = weekEnd.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
+                const todayStr = today.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+                // Crear PDF con jsPDF usando métodos directos (sin HTML parsing)
+                const { jsPDF } = window;
+                const doc = new jsPDF();
+                let yPos = 20;
+
+                // Header
+                doc.setFont('Helvetica', 'bold');
+                doc.setFontSize(18);
+                doc.text('Status Semanal — Julio Álvarez', 20, yPos);
+                yPos += 12;
+
+                doc.setFont('Helvetica', 'normal');
+                doc.setFontSize(10);
+                doc.text(`Fecha: ${todayStr}`, 20, yPos);
+                yPos += 5;
+                doc.text(`Semana: ${weekStartStr} — ${weekEndStr}`, 20, yPos);
+                yPos += 5;
+                doc.text('Para: Richo', 20, yPos);
+                yPos += 10;
+
+                // Narrative
+                doc.setFontSize(10);
+                const categories = Object.keys(tasksByCategory).join(', ');
+                const narrativeText = `Esta semana me enfoco en ${categories}. He priorizado tareas urgentes y críticas para garantizar continuidad operativa. A continuación detallo los trabajos en progreso:`;
+                const narrativeLines = doc.splitTextToSize(narrativeText, 170);
+                doc.text(narrativeLines, 20, yPos);
+                yPos += (narrativeLines.length * 4) + 8;
+
+                // Tasks by category
+                Object.entries(tasksByCategory).forEach(([category, tasks]) => {
+                    // Check if we need a new page
+                    if (yPos > 250) {
+                        doc.addPage();
+                        yPos = 20;
+                    }
+
+                    // Category title
+                    doc.setFont('Helvetica', 'bold');
+                    doc.setFontSize(11);
+                    doc.text(category, 20, yPos);
+                    yPos += 8;
+
+                    // Tasks
+                    doc.setFont('Helvetica', 'normal');
+                    doc.setFontSize(9.5);
+                    tasks.forEach((task, idx) => {
+                        if (yPos > 260) {
+                            doc.addPage();
+                            yPos = 20;
+                        }
+
+                        const taskNumber = idx + 1;
+                        const taskText = `${taskNumber}. ${task.title}`;
+                        const taskLines = doc.splitTextToSize(taskText, 160);
+                        doc.text(taskLines, 30, yPos);
+                        yPos += (taskLines.length * 3.5);
+
+                        doc.setFontSize(8);
+                        doc.setTextColor(100);
+                        doc.text(`Vence: ${task.dueDate}`, 30, yPos);
+                        doc.setTextColor(0);
+                        doc.setFontSize(9.5);
+                        yPos += 5;
+                    });
+
+                    yPos += 3;
+                });
+
+                // Footer
+                doc.setFont('Helvetica', 'normal');
+                doc.setFontSize(8);
+                doc.setTextColor(150);
+                doc.text('Generado automáticamente desde Dashboard Casa X', 20, 280);
+                doc.text(`${todayStr} — Total de tareas: ${selectedTasks.length}`, 20, 285);
+
+                // Guardar PDF usando Blob directo en lugar de doc.save()
+                window.addDebugLog('📄 Creando blob PDF...', 'info');
+                const pdfBlob = doc.output('blob');
+                window.addDebugLog(`✅ Blob PDF creado: ${pdfBlob.size} bytes`, 'success');
+
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(pdfBlob);
+                link.download = `Status_${todayStr}.pdf`;
+                link.style.display = 'none';
+                document.body.appendChild(link);
+
+                window.addDebugLog('🖱️ A punto de hacer click en enlace...', 'info');
+                link.click();
+                window.addDebugLog('✅ Link clicked - PDF descargándose', 'success');
+
+                // Pequeño delay antes de limpiar
+                await new Promise(resolve => setTimeout(resolve, 100));
+                document.body.removeChild(link);
+                URL.revokeObjectURL(link.href);
+                window.addDebugLog('✅ PDF descargado exitosamente', 'success');
+
+            } catch (error) {
+                console.error('Error:', error);
+                alert(`Error en PDF: ${error.message}`);
+            } finally {
+                // Restaurar window.print
+                window.print = originalPrint;
+                // Remover listener de teclado
+                document.removeEventListener('keydown', handleKeyDown, true);
+            }
+        }
+    </script>
+
+    <!-- Edit Task Modal -->
+    <div id="edit-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-title">Editar Tarea</div>
+
+            <div class="modal-field">
+                <label>Título de la tarea</label>
+                <input type="text" id="edit-task-title" placeholder="Ej: Importante, Urgente, Bloqueo...">
+            </div>
+
+            <div class="modal-field">
+                <label>Descripción</label>
+                <textarea id="edit-task-name" placeholder="Descripción de la tarea" rows="4"></textarea>
+            </div>
+
+            <div class="modal-field">
+                <label>Fecha de Vencimiento</label>
+                <input type="date" id="edit-due-date">
+            </div>
+
+            <div class="modal-field">
+                <label>Categoría</label>
+                <select id="edit-task-category">
+                    <option value="RESERVA X">Reserva X</option>
+                    <option value="CASA X">Casa X</option>
+                    <option value="ALDEA X">Aldea X</option>
+                </select>
+            </div>
+
+            <div class="modal-field">
+                <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; margin-bottom: 0;">
+                    <input type="checkbox" id="edit-task-urgent" style="width: 18px; height: 18px; cursor: pointer; accent-color: #ff6b6b;">
+                    <span>Marcar como tarea urgente 🚨</span>
+                </label>
+            </div>
+
+            <div class="modal-actions">
+                <button class="modal-btn cancel" onclick="closeEditModal()">Cancelar</button>
+                <button class="modal-btn delete" onclick="deleteTaskWithConfirm()" style="background-color: #dc3545; margin-right: auto;">Eliminar</button>
+                <button class="modal-btn save" onclick="saveTaskEdit()">Guardar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add New Task Modal -->
+    <div id="add-task-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-title">Agregar Nueva Tarea</div>
+
+            <div class="modal-field">
+                <label>Categoría</label>
+                <select id="new-task-category">
+                    <option value="RESERVA X">Reserva X</option>
+                    <option value="CASA X">Casa X</option>
+                    <option value="ALDEA X">Aldea X</option>
+                </select>
+            </div>
+
+            <div class="modal-field">
+                <label>Descripción de la tarea</label>
+                <textarea id="new-task-text" placeholder="Escribe la tarea aquí..." rows="4"></textarea>
+            </div>
+
+            <div class="modal-field">
+                <label>Título/Etiqueta (opcional)</label>
+                <input type="text" id="new-task-title" placeholder="Ej: Importante, Urgente, Bloqueo...">
+            </div>
+
+            <div class="modal-field">
+                <label>Fecha de Vencimiento (opcional)</label>
+                <input type="date" id="new-task-due-date">
+            </div>
+
+            <div class="modal-actions">
+                <button class="modal-btn cancel" onclick="closeAddTaskModal()">Cancelar</button>
+                <button class="modal-btn save" onclick="saveNewTask()">Agregar Tarea</button>
+            </div>
+        </div>
+    </div>
+
+</body>
+</html>
